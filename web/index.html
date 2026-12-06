@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebGIS Gempa Bumi Sumatera 2016-2026</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#0f172a;--panel:#111c33;--card:#18253f;--line:#2a3a5c;--text:#e6edf7;--muted:#93a3bf;--accent:#38bdf8}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+#app{display:flex;height:100%}
+#sidebar{width:350px;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:16px;flex-shrink:0}
+#map{flex:1;height:100%}
+h1{font-size:20px;margin:0 0 4px}
+.sub{font-size:12px;color:var(--muted);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.card h2{font-size:13px;margin:0 0 8px;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
+.lbl{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
+.muted{color:var(--muted);font-size:12px}
+input[type=range]{width:100%}
+input[type=text]{flex:1;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#0f1a30;color:var(--text)}
+.row{display:flex;gap:6px}
+.btn{background:var(--accent);color:#04202e;border:0;border-radius:8px;padding:8px 12px;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+.chk{display:flex;align-items:center;gap:6px;font-size:13px;margin:5px 0;cursor:pointer}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat{background:#0f1a30;border-radius:8px;padding:8px}
+.stat b{display:block;font-size:20px}
+.stat span{font-size:11px;color:var(--muted)}
+#chart{display:flex;align-items:flex-end;gap:3px;height:90px}
+.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.bar i{display:block;width:100%;background:var(--accent);border-radius:3px 3px 0 0;min-height:1px}
+.bar em{font-size:9px;color:var(--muted);font-style:normal;margin-top:2px}
+#top{list-style:none;margin:0;padding:0}
+#top li{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px}
+#top li:hover{background:#0f1a30}
+.legend{background:rgba(255,255,255,.95);color:#111;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.6;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+.legend .dot{margin-right:6px}
+.legend .sw{display:inline-block;width:14px;height:10px;margin-right:6px;border:1px solid #999}
+.pop b{display:block;margin-bottom:4px}
+.pop table{border-collapse:collapse;font-size:12px}
+.pop td{padding:2px 8px 2px 0;vertical-align:top}
+.pop td:first-child{color:#666}
+#loader{position:fixed;inset:0;background:rgba(5,10,20,.88);display:none;align-items:center;justify-content:center;z-index:2000;padding:16px}
+#loader .box{background:var(--card);border:1px dashed var(--accent);border-radius:12px;padding:24px;max-width:460px;text-align:center}
+#loader p{font-size:13px;color:var(--muted)}
+@media(max-width:800px){
+  #app{flex-direction:column}
+  #sidebar{width:100%;height:46%;border-right:0;border-bottom:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <h1>Gempa Bumi Sumatera</h1>
+    <p class="sub">Sebaran, magnitudo, dan kedalaman gempa 2016-2026. Sumber data: USGS Earthquake Catalog.</p>
+    <p class="muted" id="status">Memuat data...</p>
+
+    <div class="card">
+      <h2>Pencarian lokasi</h2>
+      <div class="row">
+        <input type="text" id="q" list="regions" placeholder="mis. Padang, Mentawai, Aceh">
+        <button class="btn" id="zoomQ">Zoom</button>
+      </div>
+      <datalist id="regions"></datalist>
+    </div>
+
+    <div class="card">
+      <h2>Filter</h2>
+      <label class="lbl">Magnitudo minimum: <b id="magVal"></b></label>
+      <input type="range" id="mag" step="0.1">
+      <label class="lbl">Tahun mulai: <b id="y1Val"></b></label>
+      <input type="range" id="y1" step="1">
+      <label class="lbl">Tahun akhir: <b id="y2Val"></b></label>
+      <input type="range" id="y2" step="1">
+      <label class="lbl">Kedalaman</label>
+      <label class="chk"><input type="checkbox" data-cat="shallow" checked><span class="dot" style="background:#ef4444"></span>Dangkal (&lt; 70 km)</label>
+      <label class="chk"><input type="checkbox" data-cat="mid" checked><span class="dot" style="background:#f59e0b"></span>Menengah (70-300 km)</label>
+      <label class="chk"><input type="checkbox" data-cat="deep" checked><span class="dot" style="background:#3b82f6"></span>Dalam (&gt; 300 km)</label>
+    </div>
+
+    <div class="card">
+      <h2>Layer</h2>
+      <label class="chk"><input type="checkbox" id="tPts" checked>Titik gempa</label>
+      <label class="chk"><input type="checkbox" id="tHeat">Heatmap hotspot</label>
+      <label class="chk"><input type="checkbox" id="tProv" checked>Jumlah gempa per provinsi</label>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="play">Putar per tahun</button>
+        <button class="btn ghost" id="reset">Reset filter</button>
+      </div>
+    </div>
+
+    <div class="card"><h2>Statistik (sesuai filter)</h2><div id="stats"></div></div>
+    <div class="card"><h2>Jumlah gempa per tahun</h2><div id="chart"></div></div>
+    <div class="card"><h2>Wilayah paling sering</h2><ul id="top"></ul><p class="muted">Klik wilayah untuk memfilter.</p></div>
+  </aside>
+  <div id="map"></div>
+</div>
+
+<div id="loader">
+  <div class="box">
+    <h2 style="margin-top:0">Muat file GeoJSON</h2>
+    <p>Browser memblokir pembacaan file lokal saat index.html dibuka langsung. Pilih file GeoJSON secara manual di sini, atau jalankan lewat Live Server (VS Code) / GitHub Pages.</p>
+    <input type="file" id="files" accept=".geojson,.json" multiple>
+    <p>Pilih <b>gempa_sumatera.geojson</b> (wajib) dan <b>provinsi_sumatera.geojson</b> (opsional).</p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script>
+/* ===== Konfigurasi ===== */
+const DATA_URL = 'data/gempa_sumatera.geojson';
+const PROV_URL = 'data/provinsi_sumatera.geojson';
+const COLORS = {shallow:'#ef4444', mid:'#f59e0b', deep:'#3b82f6'};
+const CAT_LABEL = {shallow:'Dangkal (< 70 km)', mid:'Menengah (70-300 km)', deep:'Dalam (> 300 km)'};
+const CHORO = ['#fef3c7','#fcd34d','#fb923c','#ef4444','#991b1b'];
+
+/* ===== State ===== */
+let quakes = [], provinces = null, heat = null, provLayer = null, provCounts = [];
+let bounds = {magMin:4, magMax:8, yMin:2016, yMax:2026};
+const state = {magMin:4, yMin:2016, yMax:2026, cats:{shallow:true, mid:true, deep:true}, q:''};
+let timer = null;
+
+/* ===== Helper ===== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const catOf = d => d < 70 ? 'shallow' : (d <= 300 ? 'mid' : 'deep');
+const radiusOf = m => Math.max(3, (m - 3) * 3.2);
+const regionOf = s => { const i = s.indexOf(' of '); return (i > -1 ? s.slice(i + 4) : s).trim(); };
+let tm; const soon = (f, ms = 90) => (...a) => { clearTimeout(tm); tm = setTimeout(() => f(...a), ms); };
+
+function parseTime(v){
+  if (v == null || v === '') return NaN;
+  if (typeof v === 'number') return v;
+  if (!isNaN(Number(v))) return Number(v);
+  let s = String(v).trim().replace(' ', 'T');
+  if (!/[zZ]$|[+-]\d\d:?\d\d$/.test(s)) s += 'Z';
+  return Date.parse(s);
+}
+
+/* ===== Peta ===== */
+const map = L.map('map', {preferCanvas:true}).setView([0, 100], 5);
+const base = {
+  'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:18, attribution:'&copy; OpenStreetMap'}),
+  'Citra Satelit': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:17, attribution:'Esri World Imagery'})
+};
+base['OpenStreetMap'].addTo(map);
+L.control.layers(base, null, {position:'topright'}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+const ptLayer = L.layerGroup().addTo(map);
+
+/* Legenda */
+const legend = L.control({position:'bottomright'});
+legend.onAdd = () => {
+  const d = L.DomUtil.create('div', 'legend');
+  d.innerHTML = '<b>Kedalaman</b><br>' +
+    Object.keys(COLORS).map(k => `<span class="dot" style="background:${COLORS[k]}"></span>${CAT_LABEL[k]}<br>`).join('') +
+    '<small>Ukuran titik = magnitudo</small><div id="legProv" style="display:none;margin-top:6px"></div>';
+  return d;
+};
+legend.addTo(map);
+
+/* ===== Muat data ===== */
+function normalize(fc){
+  const out = [];
+  for (const f of (fc.features || [])){
+    if (!f.geometry || f.geometry.type !== 'Point') continue;
+    const p = f.properties || {};
+    const [lon, lat, z] = f.geometry.coordinates;
+    const mag = Number(p.mag ?? p.magnitude);
+    if (isNaN(mag)) continue;
+    let depth = Number(p.depth ?? p.depth_km ?? p.kedalaman ?? z);
+    if (isNaN(depth)) depth = 0;
+    const t = parseTime(p.time ?? p.waktu);
+    const place = p.place || p.title || p.lokasi || 'Tidak diketahui';
+    out.push({
+      id: p.id || p.code || '', lat, lon, mag, depth, t,
+      year: isNaN(t) ? null : new Date(t).getUTCFullYear(),
+      place, region: regionOf(place), magType: p.magType || p.magtype || '-',
+      url: p.url || '', cat: catOf(depth), prov: -1
+    });
+  }
+  return out;
+}
+
+function setQuakes(fc){
+  quakes = normalize(fc);
+  if (!quakes.length){ $('status').textContent = 'Tidak ada titik valid di file ini.'; return; }
+  const years = quakes.map(d => d.year).filter(y => y != null);
+  const mags = quakes.map(d => d.mag);
+  bounds = {
+    magMin: Math.floor(Math.min(...mags) * 10) / 10,
+    magMax: Math.ceil(Math.max(...mags) * 10) / 10,
+    yMin: Math.min(...years), yMax: Math.max(...years)
+  };
+  Object.assign(state, {magMin: bounds.magMin, yMin: bounds.yMin, yMax: bounds.yMax, q: ''});
+  $('q').value = '';
+  $('mag').min = bounds.magMin; $('mag').max = bounds.magMax;
+  ['y1', 'y2'].forEach(id => { $(id).min = bounds.yMin; $(id).max = bounds.yMax; });
+  syncUI();
+  buildRegionList();
+  assignProv();
+  $('status').textContent = quakes.length.toLocaleString('id-ID') + ' gempa dimuat (M ' + bounds.magMin + '-' + bounds.magMax + ', ' + bounds.yMin + '-' + bounds.yMax + ').';
+  $('loader').style.display = 'none';
+  map.fitBounds(L.latLngBounds(quakes.map(d => [d.lat, d.lon])), {padding:[30, 30]});
+  render();
+}
+
+/* ===== Provinsi (choropleth, opsional) ===== */
+function inRing(x, y, r){
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++){
+    const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+const inPoly = (x, y, p) => inRing(x, y, p[0]) && !p.slice(1).some(h => inRing(x, y, h));
+const inGeom = (x, y, g) => g.type === 'Polygon' ? inPoly(x, y, g.coordinates)
+  : g.type === 'MultiPolygon' ? g.coordinates.some(p => inPoly(x, y, p)) : false;
+function bboxOf(g){
+  const a = [Infinity, Infinity, -Infinity, -Infinity];
+  (function w(c){
+    if (typeof c[0] === 'number'){
+      if (c[0] < a[0]) a[0] = c[0]; if (c[1] < a[1]) a[1] = c[1];
+      if (c[0] > a[2]) a[2] = c[0]; if (c[1] > a[3]) a[3] = c[1];
+    } else c.forEach(w);
+  })(g.coordinates);
+  return a;
+}
+const pName = f => { const p = f.properties || {}; return p.NAME_1 || p.PROVINSI || p.Provinsi || p.provinsi || p.shapeName || p.WADMPR || p.name || 'Provinsi'; };
+
+function setProvinces(fc){
+  provinces = fc;
+  provinces.features = provinces.features.filter(f => f.geometry && /Polygon/.test(f.geometry.type));
+  provinces.features.forEach((f, i) => { f.__i = i; f.__bb = bboxOf(f.geometry); });
+  if (provLayer) map.removeLayer(provLayer);
+  provLayer = L.geoJSON(provinces, {
+    style: {color:'#475569', weight:1, fillOpacity:.1},
+    onEachFeature: (f, l) => l.bindTooltip(() => esc(pName(f)) + ': ' + (provCounts[f.__i] || 0) + ' gempa', {sticky:true})
+  });
+  assignProv();
+  render();
+}
+function assignProv(){
+  if (!provinces || !quakes.length) return;
+  quakes.forEach(d => {
+    d.prov = -1;
+    for (const f of provinces.features){
+      const b = f.__bb;
+      if (d.lon < b[0] || d.lon > b[2] || d.lat < b[1] || d.lat > b[3]) continue;
+      if (inGeom(d.lon, d.lat, f.geometry)){ d.prov = f.__i; break; }
+    }
+  });
+}
+function updateProv(data){
+  if (!provinces || !provLayer) return;
+  provCounts = provinces.features.map(() => 0);
+  data.forEach(d => { if (d.prov >= 0) provCounts[d.prov]++; });
+  const mx = Math.max(1, ...provCounts);
+  provLayer.setStyle(f => {
+    const c = provCounts[f.__i] || 0;
+    if (!c) return {color:'#475569', weight:1, fillColor:'#94a3b8', fillOpacity:.08};
+    return {color:'#475569', weight:1, fillColor:CHORO[Math.min(4, Math.floor(c / mx * 5))], fillOpacity:.5};
+  });
+  const lp = $('legProv');
+  lp.style.display = 'block';
+  lp.innerHTML = '<b>Gempa per provinsi</b><br>' + CHORO.map((c, i) =>
+    `<span class="sw" style="background:${c}"></span>${Math.round(mx * i / 5)}-${Math.round(mx * (i + 1) / 5)}<br>`).join('') +
+    '<small>Gempa di laut tidak terhitung</small>';
+}
+
+/* ===== Filter + render ===== */
+function filtered(){
+  const q = state.q.trim().toLowerCase();
+  return quakes.filter(d =>
+    d.mag >= state.magMin &&
+    (d.year == null || (d.year >= state.yMin && d.year <= state.yMax)) &&
+    state.cats[d.cat] &&
+    (!q || d.place.toLowerCase().includes(q)));
+}
+
+function popupHtml(d){
+  const w = isNaN(d.t) ? '-' : new Date(d.t).toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + ' WIB';
+  const u = isNaN(d.t) ? '-' : new Date(d.t).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  return `<div class="pop"><b>${esc(d.place)}</b><table>
+    <tr><td>Magnitudo</td><td>M ${d.mag.toFixed(1)} (${esc(d.magType)})</td></tr>
+    <tr><td>Kedalaman</td><td>${d.depth.toFixed(1)} km - ${CAT_LABEL[d.cat]}</td></tr>
+    <tr><td>Waktu</td><td>${w}<br>${u}</td></tr>
+    <tr><td>Koordinat</td><td>${d.lat.toFixed(3)}, ${d.lon.toFixed(3)}</td></tr>
+    ${d.url ? `<tr><td>Sumber</td><td><a href="${esc(d.url)}" target="_blank" rel="noopener">Detail USGS</a></td></tr>` : ''}
+  </table></div>`;
+}
+
+function setVis(layer, on){
+  if (!layer) return;
+  if (on && !map.hasLayer(layer)) map.addLayer(layer);
+  if (!on && map.hasLayer(layer)) map.removeLayer(layer);
+}
+
+function render(){
+  const data = filtered();
+
+  ptLayer.clearLayers();
+  data.slice().sort((a, b) => a.mag - b.mag).forEach(d => {
+    L.circleMarker([d.lat, d.lon], {
+      radius: radiusOf(d.mag), color:'#0b1220', weight:.6,
+      fillColor: COLORS[d.cat], fillOpacity:.75
+    }).bindPopup(() => popupHtml(d)).addTo(ptLayer);
+  });
+  setVis(ptLayer, $('tPts').checked);
+
+  if (heat) map.removeLayer(heat);
+  heat = L.heatLayer(data.map(d => [d.lat, d.lon, Math.min(1, Math.max(.15, (d.mag - 3) / 4))]), {
+    radius:18, blur:22, maxZoom:9,
+    gradient:{.3:'#38bdf8', .55:'#facc15', .8:'#f97316', 1:'#dc2626'}
+  });
+  setVis(heat, $('tHeat').checked);
+
+  updateProv(data);
+  setVis(provLayer, $('tProv').checked);
+  if (provLayer && map.hasLayer(provLayer)) provLayer.bringToBack();
+
+  renderStats(data);
+  renderChart(data);
+  renderTop(data);
+}
+
+function renderStats(data){
+  const el = $('stats');
+  if (!data.length){ el.innerHTML = '<p class="muted">Tidak ada data pada filter ini.</p>'; return; }
+  const n = data.length;
+  const avgM = data.reduce((s, d) => s + d.mag, 0) / n;
+  const avgD = data.reduce((s, d) => s + d.depth, 0) / n;
+  const mx = data.reduce((a, b) => b.mag > a.mag ? b : a);
+  el.innerHTML = `<div class="grid">
+    <div class="stat"><b>${n.toLocaleString('id-ID')}</b><span>Jumlah gempa</span></div>
+    <div class="stat"><b>${avgM.toFixed(2)}</b><span>Rata-rata magnitudo</span></div>
+    <div class="stat"><b>${avgD.toFixed(0)} km</b><span>Rata-rata kedalaman</span></div>
+    <div class="stat"><b>M ${mx.mag.toFixed(1)}</b><span>Gempa terkuat</span></div>
+  </div>
+  <p class="muted" style="margin:8px 0 6px">${esc(mx.place)}</p>
+  <button class="btn ghost" id="goMax">Lihat gempa terkuat</button>`;
+  $('goMax').onclick = () => {
+    map.flyTo([mx.lat, mx.lon], 8);
+    L.popup().setLatLng([mx.lat, mx.lon]).setContent(popupHtml(mx)).openOn(map);
+  };
+}
+
+function renderChart(data){
+  const yrs = {};
+  for (let y = bounds.yMin; y <= bounds.yMax; y++) yrs[y] = 0;
+  data.forEach(d => { if (d.year in yrs) yrs[d.year]++; });
+  const mx = Math.max(1, ...Object.values(yrs));
+  $('chart').innerHTML = Object.entries(yrs).map(([y, c]) =>
+    `<div class="bar" title="${y}: ${c} gempa"><i style="height:${c / mx * 75}%"></i><em>${String(y).slice(2)}</em></div>`).join('');
+}
+
+function renderTop(data){
+  const m = new Map();
+  data.forEach(d => m.set(d.region, (m.get(d.region) || 0) + 1));
+  const top = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  $('top').innerHTML = top.map(([r, c]) => `<li data-r="${esc(r)}"><span>${esc(r)}</span><b>${c}</b></li>`).join('');
+}
+
+function buildRegionList(){
+  const m = new Map();
+  quakes.forEach(d => m.set(d.region, (m.get(d.region) || 0) + 1));
+  $('regions').innerHTML = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 300)
+    .map(([r]) => `<option value="${esc(r)}">`).join('');
+}
+
+/* ===== UI ===== */
+function syncUI(){
+  $('mag').value = state.magMin; $('magVal').textContent = Number(state.magMin).toFixed(1);
+  $('y1').value = state.yMin; $('y1Val').textContent = state.yMin;
+  $('y2').value = state.yMax; $('y2Val').textContent = state.yMax;
+}
+const renderSoon = soon(render);
+
+$('mag').oninput = e => { state.magMin = +e.target.value; syncUI(); renderSoon(); };
+$('y1').oninput = e => { state.yMin = +e.target.value; if (state.yMin > state.yMax) state.yMax = state.yMin; syncUI(); renderSoon(); };
+$('y2').oninput = e => { state.yMax = +e.target.value; if (state.yMax < state.yMin) state.yMin = state.yMax; syncUI(); renderSoon(); };
+document.querySelectorAll('[data-cat]').forEach(cb => cb.onchange = () => { state.cats[cb.dataset.cat] = cb.checked; render(); });
+['tPts', 'tHeat', 'tProv'].forEach(id => $(id).onchange = render);
+
+$('q').oninput = e => { state.q = e.target.value; renderSoon(); };
+function zoomResults(){
+  const data = filtered();
+  if (data.length) map.fitBounds(L.latLngBounds(data.map(d => [d.lat, d.lon])), {padding:[40, 40], maxZoom:9});
+}
+$('zoomQ').onclick = zoomResults;
+$('q').onkeydown = e => { if (e.key === 'Enter'){ state.q = e.target.value; render(); zoomResults(); } };
+$('top').onclick = e => {
+  const li = e.target.closest('li'); if (!li) return;
+  $('q').value = li.dataset.r; state.q = li.dataset.r; render(); zoomResults();
+};
+
+$('reset').onclick = () => {
+  stopAnim(false);
+  Object.assign(state, {magMin: bounds.magMin, yMin: bounds.yMin, yMax: bounds.yMax, q:'', cats:{shallow:true, mid:true, deep:true}});
+  $('q').value = '';
+  document.querySelectorAll('[data-cat]').forEach(cb => cb.checked = true);
+  syncUI(); render();
+};
+
+/* Animasi per tahun */
+function stopAnim(restore){
+  clearInterval(timer); timer = null;
+  $('play').textContent = 'Putar per tahun';
+  if (restore){ state.yMin = bounds.yMin; state.yMax = bounds.yMax; syncUI(); render(); }
+}
+$('play').onclick = () => {
+  if (timer){ stopAnim(true); return; }
+  let y = bounds.yMin;
+  $('play').textContent = 'Hentikan';
+  state.yMin = state.yMax = y; syncUI(); render();
+  timer = setInterval(() => {
+    y++;
+    if (y > bounds.yMax){ stopAnim(true); return; }
+    state.yMin = state.yMax = y; syncUI(); render();
+  }, 1200);
+};
+
+/* ===== Boot + fallback pilih file manual ===== */
+function handleGeo(fc){
+  const first = (fc.features || [])[0];
+  if (!first || !first.geometry) return;
+  if (first.geometry.type === 'Point') setQuakes(fc);
+  else if (/Polygon/.test(first.geometry.type)) setProvinces(fc);
+}
+$('files').onchange = e => {
+  [...e.target.files].forEach(f => {
+    const r = new FileReader();
+    r.onload = () => { try { handleGeo(JSON.parse(r.result)); } catch (err) { alert('File bukan GeoJSON valid: ' + f.name); } };
+    r.readAsText(f);
+  });
+};
+
+(async function boot(){
+  try {
+    const r = await fetch(DATA_URL);
+    if (!r.ok) throw new Error('gagal');
+    setQuakes(await r.json());
+  } catch (e) {
+    $('status').textContent = 'Data belum dimuat. Pilih file GeoJSON.';
+    $('loader').style.display = 'flex';
+  }
+  try {
+    const r = await fetch(PROV_URL);
+    if (r.ok) setProvinces(await r.json());
+  } catch (e) { /* provinsi opsional */ }
+})();
+</script>
+</body>
+</html>
